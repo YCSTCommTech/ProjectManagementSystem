@@ -175,11 +175,11 @@ async function send(text,briefing){
   try{
     const {data,error}=await sb.functions.invoke('jarvis-mrp',{body:{text,briefing:!!briefing,history}});
     clearInterval(think);
-    if(error||!data||data.error){ const m=(data&&data.error)||'I couldn’t reach JARVIS. Check the connection.'; say.textContent=m; speak(m); return }
+    if(error||!data||data.error){ let m=data&&data.error; if(!m&&error){ try{ const b=await error.context.json(); m=b.error||b.reply; }catch(_){} if(!m&&error.context&&error.context.status) m='JARVIS AI had a problem (error '+error.context.status+'). Try again, or tell Mr. P.'; } m=m||'I couldn’t reach JARVIS. Check your internet connection.'; say.textContent=m; speak(m); return }
     if(!briefing) history.push({role:'user',content:text}); history.push({role:'assistant',content:data.reply}); history=history.slice(-8);
     if(data.actions&&data.actions.length) document.getElementById('acts').textContent='✓ '+data.actions.join(' · ');
     speak(data.reply);
-  }catch(_){ clearInterval(think); say.textContent='I couldn’t reach JARVIS.'; }
+  }catch(_){ clearInterval(think); say.textContent='I couldn’t reach JARVIS. Check your internet connection.'; }
   finally{ busy=false; if(mode==='think'){mode='idle';st.textContent=handsFree?'Hands-free':'Standing by'} if(handsFree&&!speaking) setTimeout(listenLoop,600) }
 }
 let myPid=null, STAFF=false;
