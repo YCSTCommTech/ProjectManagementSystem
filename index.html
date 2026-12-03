@@ -4292,7 +4292,7 @@ function renderTV(){
   return h;
 }
 /* ---------- Crew sign-ups (weekly roles; students request, the teacher posts) ---------- */
-const CREW_ROLES=[['director','Director',1],['td','Technical director',1],['audio','Audio',1],['prompter','Teleprompter',1],['camera','Camera',1],['anchor','Anchor',2]];
+const CREW_ROLES=[['producer','Producer',1],['director','Director',1],['td','Technical director',1],['audio','Audio',1],['prompter','Teleprompter',1],['camera','Camera',1],['anchor','Anchor',2]];
 const crewRow = ws => S.broadcast.find(x=>x.id==='crew_'+ws);
 const crewReqs = ws => S.broadcast.filter(x=>x.kind==='crewreq'&&x.week===ws);
 function crewEnsure(ws){ let c=crewRow(ws); if(!c){ c={id:'crew_'+ws,kind:'crew',week:ws,slots:{},posted:false}; S.broadcast.push(c); } c.slots=c.slots||{}; return c; }
