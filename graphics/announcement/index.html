@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spartan TV · Announcement graphic</title>
+<!-- Matches template.gtzip: background + 35% texture, "Title" at 95,99 (130px), "Words" at 95,247 (72px), Autumn italic, white. -->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,800&display=block" rel="stylesheet">
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;
+  background:url(bg.jpg) 0 0/1920px 1080px no-repeat}
+#tex{position:absolute;inset:0;background:url(texture.png) 0 0/1920px 1080px no-repeat;opacity:.349}
+/* "Autumn" is the font installed on the vMix PC (the one the GT title uses). Other computers fall back to Barlow Condensed. */
+.t{position:absolute;left:95px;color:#fff;font-family:"Autumn","Barlow Condensed",Impact,sans-serif;font-style:italic;font-weight:800;white-space:nowrap}
+#title{top:99px;font-size:130px;line-height:1}
+#words{top:247px;font-size:72px;line-height:1.0}
+#words div{white-space:nowrap}
+.empty .t{display:none}
+</style>
+<script src="../../config.js" onerror="void 0"></script>
+<script src="../gfx.js"></script>
+</head>
+<body>
+<div id="stage" class="empty"><div id="tex"></div><div id="title" class="t"></div><div id="words" class="t"></div></div>
+<script>
+const MAXW=1920-95-95;
+JarvisGfx.start('announcement', it=>{
+  const st=document.getElementById('stage'), T=document.getElementById('title'), W=document.getElementById('words');
+  if(!it||!(it.title||'').trim()){ st.classList.add('empty'); T.textContent=''; W.textContent=''; return; }
+  st.classList.remove('empty');
+  T.textContent=it.title;
+  JarvisGfx.fit(T,130,60,MAXW);
+  W.innerHTML=''; (it.words||[]).forEach(l=>{ const d=document.createElement('div'); d.textContent=l; W.appendChild(d); });
+  JarvisGfx.fit(W,72,32,MAXW,1080-247-80);
+});
+</script>
+</body></html>
