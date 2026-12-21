@@ -290,6 +290,7 @@ async function go(i){
   if(i<0) return; IDX=i; const r=RUN[i], c=rowCfg(r), tr=$('#trans').value;
   try{
     if(overlayOn){ await send({Function:'OverlayInput1Out'}); overlayOn=false; }
+    if(c.play && c.cut){ await send({Function:'Restart',Input:c.cut}); }
     if(c.cut){ await send(tr==='Cut'?{Function:'CutDirect',Input:c.cut}:{Function:tr,Input:c.cut,Duration:'500'}); }
     if(c.play && c.cut){ await send({Function:'Play',Input:c.cut}); }
     if(c.overlay){ await send({Function:'OverlayInput1In',Input:c.overlay}); overlayOn=true; }
