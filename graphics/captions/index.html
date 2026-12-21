@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spartan TV · Captions</title>
+<!-- Closed captions for vMix (Web Browser input, 1920x1080, transparent background: put it on an overlay).
+     Captions come live from the JARVIS vMix page over a private channel: ?k=<key from that page>. ?test=1 shows a sample. -->
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+#cap{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);max-width:1500px;padding:14px 28px;border-radius:10px;background:rgba(0,0,0,.78);color:#fff;
+  font:600 52px/1.25 "Segoe UI",Arial,sans-serif;text-align:center;white-space:pre-line;transition:opacity .15s}
+#cap.off{opacity:0}
+#status{position:absolute;left:20px;top:16px;font:16px system-ui;color:#9DB0A5}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.0/dist/umd/supabase.js"></script>
+<script src="../../config.js" onerror="void 0"></script>
+</head><body><div id="stage"><div id="cap" class="off"></div><div id="status"></div></div>
+<script>
+const q=new URLSearchParams(location.search), key=q.get('k')||'', CFG=window.JARVIS_CONFIG||{};
+const cap=document.getElementById('cap'), st=document.getElementById('status');
+function fit(){ const s=Math.min(innerWidth/1920,innerHeight/1080); document.getElementById('stage').style.transform=`scale(${s})`; } addEventListener('resize',fit); fit();
+let hideT=null;
+function show(text){ clearTimeout(hideT); if(!text){ cap.classList.add('off'); return; } cap.textContent=text; cap.classList.remove('off'); hideT=setTimeout(()=>cap.classList.add('off'),8000); }
+if(q.get('test')) show('Good morning, York Tech!\nToday is an A day.');
+else if(!key){ st.textContent='Captions: add ?k= (copy this link from the JARVIS vMix page).'; }
+else {
+  const sb=supabase.createClient(CFG.url,CFG.anonKey,{realtime:{params:{eventsPerSecond:20}}});
+  const ch=sb.channel('cc-'+key,{config:{broadcast:{self:false}}});
+  ch.on('broadcast',{event:'cap'},({payload})=>show(payload&&payload.text||''))
+    .on('broadcast',{event:'clear'},()=>show(''))
+    .subscribe(s=>{ st.textContent=s==='SUBSCRIBED'?'':'Captions: connecting…'; });
+}
+</script></body></html>

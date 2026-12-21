@@ -18,6 +18,7 @@ code{font-size:13px;word-break:break-all}.ok{color:var(--green);font-weight:600}
 textarea{width:100%;font:13px/1.4 ui-monospace,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 ol{padding-left:20px}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.0/dist/umd/supabase.js"></script>
 <script src="../config.js" onerror="void 0"></script>
 </head>
 <body><main>
@@ -53,6 +54,19 @@ ol{padding-left:20px}
     <button id="extOn">● Start External</button><button id="extOff">Stop External</button><button id="recOn">● Record</button><button id="recOff">Stop Rec</button>
   </div>
   <p class="hint" id="log"></p>
+</div>
+
+<div class="card" id="cccard"><h2>💬 Closed captions</h2>
+  <p class="hint">Runs entirely from this page, no other programs. <b>Script</b> captions come from JARVIS’s script with no delay and correct spelling; <b>Live speech</b> listens to the show audio for unscripted parts; <b>Auto</b> uses the script for read segments and listens during videos.</p>
+  <div class="row"><label class="hint">Mode <select id="ccMode"><option value="off">Off</option><option value="auto">Auto (script + live speech)</option><option value="script">Script only</option><option value="speech">Live speech only</option><option value="type">Type only</option></select></label>
+    <label class="hint">Reading speed <input type="range" id="ccWpm" min="110" max="200" step="5" value="155" style="vertical-align:middle"> <span id="ccWpmV">155</span> wpm</label>
+    <button id="ccBack" title="Previous caption">⏪</button><button id="ccFwd" title="Next caption">⏩</button><button id="ccClear">Clear</button></div>
+  <div class="row" style="margin-top:8px"><span class="hint">On air now:</span> <b id="ccNow" style="white-space:pre-line">—</b></div>
+  <div class="row" style="margin-top:8px"><textarea id="ccType" rows="2" placeholder="Type a caption and press Ctrl+Enter" style="flex:1"></textarea><button id="ccSend">Send</button></div>
+  <details style="margin-top:10px"><summary class="hint">Set up the captions input in vMix (once)</summary>
+    <ol class="hint"><li>Click <b>Add captions to vMix</b>. It adds a Web Browser input named <b>Captions</b> with a see-through background.</li><li>Put that input on an <b>Overlay</b> (e.g. Overlay 4) and leave it on during the show.</li><li>Live speech listens to this computer’s <b>default microphone</b>. In Windows Sound settings, set the default input to the vMix audio output (or a mic near the speakers). Chrome will ask for microphone permission once: click Allow.</li></ol>
+    <div class="row"><button class="primary" id="ccAdd">Add captions to vMix</button><code id="ccUrl"></code></div></details>
+  <div class="row" style="margin-top:8px"><button id="ccVtt">⬇ Download captions (.vtt) for the recording</button><span class="hint" id="ccVttInfo">Starts timing when you press ● Record (or Full auto starts it).</span></div>
 </div>
 
 <div class="card"><h2>Put graphics in script order</h2>
@@ -256,7 +270,7 @@ async function go(i){
     if(c.play && c.cut){ await send({Function:'Play',Input:c.cut}); }
     if(c.overlay){ await send({Function:'OverlayInput1In',Input:c.overlay}); overlayOn=true; }
     $('#now').innerHTML=`<b>Now:</b> ${escapeHtml(r.name)}${RUN[i+1]?` · <b>Next:</b> ${escapeHtml(RUN[i+1].name)}`:' · <b>Last segment</b>'}`;
-    armAutopilot();
+    armAutopilot(); ccRunSegment(r);
   }catch(e){ $('#now').innerHTML='<span class="bad">Couldn’t reach vMix.</span>'; }
   drawRun();
 }
@@ -267,7 +281,7 @@ document.addEventListener('keydown',e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.targe
 const confirmSend=(q,p)=>()=>{ if(confirm(q)) send(p).catch(()=>log('Couldn’t reach vMix.')); };
 $('#extOn').onclick=confirmSend('Start the External output (go live to classrooms)?',{Function:'StartExternal'});
 $('#extOff').onclick=confirmSend('Stop the External output?',{Function:'StopExternal'});
-$('#recOn').onclick=confirmSend('Start recording?',{Function:'StartRecording'});
+$('#recOn').onclick=()=>{ if(confirm('Start recording?')){ send({Function:'StartRecording'}).catch(()=>log('Couldn’t reach vMix.')); recStart=Date.now(); ccLog=[]; } };
 $('#recOff').onclick=confirmSend('Stop recording?',{Function:'StopRecording'});
 /* ---------- Automation level (set in JARVIS) ---------- */
 const LV=[['Manual','JARVIS doesn’t touch vMix today. Run it by hand.'],['Prep','JARVIS keeps the graphics inputs named and in order. Run the show by hand.'],['One-button','Press Next (Space / →) and JARVIS switches vMix.'],['Autopilot','JARVIS advances on its own. Pause / Take over any time.'],['Full auto','At the start time JARVIS goes live, runs the show, and stops. Leave this tab open.']];
@@ -292,9 +306,63 @@ async function finishShow(){ apEnd=0; $('#cd').textContent='Show finished.'; if(
 cdT=setInterval(()=>{ if(apEnd){ const s=Math.max(0,Math.round((apEnd-Date.now())/1000)); $('#cd').textContent=`Next in ${s}s → ${RUN[IDX+1]?RUN[IDX+1].name:'end of show'}`; }
   // Full auto: go live at the start time (once per day, tab must be open)
   if((+AUTO.level||0)>=4 && !paused && RUN.length){ const now=new Date(), hm=now.toTimeString().slice(0,5), day=now.toDateString();
-    if(hm===(AUTO.start||'07:45') && liveDone!==day){ liveDone=day; (async()=>{ try{ await send({Function:'StartExternal'}); await send({Function:'StartRecording'}); log('Full auto: started External and Recording.'); }catch(e){} IDX=-1; go(0); })(); } } },1000);
+    if(hm===(AUTO.start||'07:45') && liveDone!==day){ liveDone=day; (async()=>{ try{ await send({Function:'StartExternal'}); await send({Function:'StartRecording'}); recStart=Date.now(); ccLog=[]; log('Full auto: started External and Recording.'); }catch(e){} IDX=-1; go(0); })(); } } },1000);
 $('#pause').onclick=()=>{ paused=!paused; $('#pause').textContent=paused?'▶ Resume autopilot':'⏸ Pause / Take over';
   if(paused){ clearTimeout(apT); apEnd=0; $('#cd').textContent='Paused. You’re in control. Next still works.'; } else armAutopilot(); };
+/* ---------- Closed captions (2.0.5 lab) ---------- */
+const CCK=(()=>{ try{ let k=localStorage.getItem('jarvis_cc_key'); if(!k){ k=Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,10); localStorage.setItem('jarvis_cc_key',k); } return k; }catch(_){ return 'shared'; } })();
+const CCURL=BASE+'graphics/captions/?k='+CCK; $('#ccUrl').textContent=CCURL;
+let ccChan=null;
+try{ const sbc=supabase.createClient(CFG.url,CFG.anonKey); ccChan=sbc.channel('cc-'+CCK,{config:{broadcast:{self:false}}}); ccChan.subscribe(); }catch(e){ log('Captions channel failed: '+e.message); }
+let ccLog=[], recStart=0; // for the .vtt file
+function ccPush(text){ text=String(text||'').trim(); $('#ccNow').textContent=text||'—';
+  if(ccChan) ccChan.send({type:'broadcast',event:text?'cap':'clear',payload:{text}});
+  if(recStart){ const t=(Date.now()-recStart)/1000; if(ccLog.length && ccLog[ccLog.length-1].end==null) ccLog[ccLog.length-1].end=t; if(text) ccLog.push({start:t,end:null,text}); } }
+// split a script into on-screen captions: whole sentences, at most 2 lines of ~40 characters
+function ccChunks(text){
+  const wrap=ws=>{ const lines=['']; for(const w of ws){ const L=lines.length-1; if(lines[L] && (lines[L]+' '+w).length>40) lines.push(w); else lines[L]=(lines[L]+' '+w).trim(); } return lines; };
+  const sentences=String(text||'').replace(/\s+/g,' ').trim().match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g)||[];
+  const out=[]; let cur=[];
+  const flush=()=>{ if(cur.length){ out.push({text:wrap(cur).join('\n'),words:cur.length}); cur=[]; } };
+  for(const sen of sentences){ const ws=sen.trim().split(' ').filter(Boolean);
+    if(cur.length && wrap([...cur,...ws]).length>2) flush();          // start a new caption at a sentence boundary when it won't fit
+    for(const w of ws){ if(cur.length && wrap([...cur,w]).length>2) flush(); cur.push(w); } }
+  flush(); return out;
+}
+let ccQ=[], ccI=0, ccT=null, speaking=false, rec=null;
+const ccMode=()=>$('#ccMode').value, wpm=()=>+$('#ccWpm').value;
+function ccRunSegment(r){ // called by the show controller when a segment goes on air
+  clearTimeout(ccT); const m=ccMode(); if(m==='off'||m==='type') return;
+  const scripted=r && r.type!=='video' && String(r.text||'').trim();
+  if(scripted && (m==='auto'||m==='script')){ speechOff(); ccQ=ccChunks(r.text); ccI=0; ccStep(); }
+  else if(m==='auto'||m==='speech'){ ccQ=[]; ccPush(''); speechOn(); }
+}
+function ccStep(){ clearTimeout(ccT); if(ccI>=ccQ.length){ ccPush(''); return; } const c=ccQ[ccI]; ccPush(c.text);
+  ccT=setTimeout(()=>{ ccI++; ccStep(); }, Math.max(1500, c.words/wpm()*60000)); }
+$('#ccFwd').onclick=()=>{ if(ccQ.length){ ccI=Math.min(ccQ.length,ccI+1); ccStep(); } };
+$('#ccBack').onclick=()=>{ if(ccQ.length){ ccI=Math.max(0,ccI-1); ccStep(); } };
+$('#ccClear').onclick=()=>{ clearTimeout(ccT); ccQ=[]; ccPush(''); };
+$('#ccWpm').oninput=e=>$('#ccWpmV').textContent=e.target.value;
+$('#ccMode').onchange=e=>{ try{ localStorage.setItem('jarvis_cc_mode',e.target.value); }catch(_){} if(e.target.value==='speech') speechOn(); else if(e.target.value!=='auto') speechOff(); if(e.target.value==='off'){ clearTimeout(ccT); ccPush(''); } };
+try{ const m=localStorage.getItem('jarvis_cc_mode'); if(m) $('#ccMode').value=m; }catch(_){}
+function ccTyped(){ const t=$('#ccType').value.trim(); if(!t) return; clearTimeout(ccT); ccQ=ccChunks(t); ccI=0; ccStep(); $('#ccType').value=''; }
+$('#ccSend').onclick=ccTyped; $('#ccType').onkeydown=e=>{ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); ccTyped(); } };
+// Live speech: Chrome's built-in speech recognition (no install, about a second behind)
+function speechOn(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){ log('Live speech needs Chrome.'); return; } if(speaking) return;
+  rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; speaking=true;
+  let line='';
+  rec.onresult=e=>{ let interim='', fin=''; for(let i=e.resultIndex;i<e.results.length;i++){ const t=e.results[i][0].transcript; if(e.results[i].isFinal) fin+=t; else interim+=t; }
+    const show=(fin||interim).trim(); if(!show) return; const ch=ccChunks(show); const last=ch[ch.length-1]; if(last) ccPush(last.text); };
+  rec.onerror=e=>{ if(e.error==='not-allowed') { log('Microphone blocked. Allow it in Chrome to use live speech.'); speaking=false; } };
+  rec.onend=()=>{ if(speaking) try{ rec.start(); }catch(_){} };
+  try{ rec.start(); }catch(_){} }
+function speechOff(){ speaking=false; try{ rec&&rec.stop(); }catch(_){} }
+$('#ccAdd').onclick=async()=>{ try{ await vmix({Function:'AddInput',Value:'Browser|'+CCURL}); await new Promise(r=>setTimeout(r,1500)); await vmix({Function:'SetInputName',Input:CCURL,Value:'Captions'}); log('Captions input added. Put it on an overlay.'); }catch(e){ log('Couldn’t reach vMix.'); } };
+// .vtt for the posted episode
+const fmtT=t=>{ const h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=(t%60).toFixed(3).padStart(6,'0'); return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${s}`; };
+$('#ccVtt').onclick=()=>{ if(!ccLog.length){ $('#ccVttInfo').textContent='No captions recorded yet. Timing starts when you press ● Record.'; return; }
+  const vtt='WEBVTT\n\n'+ccLog.map((c,i)=>`${i+1}\n${fmtT(c.start)} --> ${fmtT(c.end!=null?c.end:c.start+4)}\n${c.text}\n`).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([vtt],{type:'text/vtt'})); a.download='SpartanTV-'+new Date().toISOString().slice(0,10)+'.vtt'; a.click(); };
 $('#spare').onclick=()=>{ const n=slots.filter(s=>s.name.startsWith('Ann ')).length+1; slots.splice(n-1,0,annSlot(n,'')); draw(); };
 $('#copyScript').onclick=()=>navigator.clipboard.writeText($('#script').value).then(()=>{ $('#copyScript').textContent='✓ Copied'; setTimeout(()=>$('#copyScript').textContent='📋 Copy script',1500); });
 load();
