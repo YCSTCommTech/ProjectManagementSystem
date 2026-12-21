@@ -274,7 +274,7 @@ function drawRun(){
   $('#inputs').innerHTML=names.map(n=>`<option value="${escapeHtml(n)}">`).join('');
   if(!RUN.length){ $('#run').innerHTML='<tr><td class="hint">No rundown published for today yet. Open Spartan TV in JARVIS once (as Mr. P or a Student Assistant), then refresh this page.</td></tr>'; return; }
   $('#run').innerHTML='<tr><th>#</th><th>Segment</th><th>vMix: cut to</th><th>Overlay</th><th>Play video</th><th>Length (s)</th></tr>'+RUN.map((r,i)=>{ const c=rowCfg(r), t=secs(r);
-    return `<tr style="${i===IDX?'background:rgba(0,149,76,.15);':''}"><td>${i+1}</td><td><b>${escapeHtml(r.name)}</b>${r.type==='ann'?' <span class="hint">('+r.slot+')</span>':''}</td>
+    return `<tr style="${i===IDX?'background:rgba(0,149,76,.15);':''}"><td><button class="tiny" data-jump="${i}" title="Jump here">${i+1}</button></td><td><b>${escapeHtml(r.name)}</b>${r.type==='ann'?' <span class="hint">('+r.slot+')</span>':''}</td>
       <td><input type="text" list="inputs" data-map="${escapeHtml(r.id)}" data-f="cut" value="${escapeHtml(c.cut)}" placeholder="input name" style="min-width:150px"></td>
       <td><input type="text" list="inputs" data-map="${escapeHtml(r.id)}" data-f="overlay" value="${escapeHtml(c.overlay)}" placeholder="(none)" style="min-width:120px"></td>
       <td><input type="checkbox" data-map="${escapeHtml(r.id)}" data-f="play" ${c.play?'checked':''}></td><td><input type="text" inputmode="numeric" data-map="${escapeHtml(r.id)}" data-f="secs" value="${escapeHtml(c.secs||'')}" placeholder="${t?'~'+t:'set it'}" style="min-width:0;width:70px"></td></tr>`; }).join('');
@@ -285,17 +285,21 @@ async function send(params,label){ const line=Object.entries(params).map(([k,v])
   if($('#dry').checked) return; await vmix(params); }
 function log(t){ const el=$('#log'); el.innerHTML=(escapeHtml(t)+'<br>'+el.innerHTML).split('<br>').slice(0,6).join('<br>'); }
 async function go(i){
-  if(i<0||i>=RUN.length) return; IDX=i; const r=RUN[i], c=rowCfg(r), tr=$('#trans').value;
+  if(!RUN.length){ log('No rundown for today yet: nothing to step through.'); return; }
+  if(i>=RUN.length){ log('That was the last segment. Press ← Back, or click a row number to jump.'); return; }
+  if(i<0) return; IDX=i; const r=RUN[i], c=rowCfg(r), tr=$('#trans').value;
   try{
     if(overlayOn){ await send({Function:'OverlayInput1Out'}); overlayOn=false; }
     if(c.cut){ await send(tr==='Cut'?{Function:'CutDirect',Input:c.cut}:{Function:tr,Input:c.cut,Duration:'500'}); }
     if(c.play && c.cut){ await send({Function:'Play',Input:c.cut}); }
     if(c.overlay){ await send({Function:'OverlayInput1In',Input:c.overlay}); overlayOn=true; }
+    if(!c.cut && !c.overlay) log(`${r.name}: nothing set for this row, so vMix stays as it is. Fill in “cut to”.`);
     $('#now').innerHTML=`<b>Now:</b> ${escapeHtml(r.name)}${RUN[i+1]?` · <b>Next:</b> ${escapeHtml(RUN[i+1].name)}`:' · <b>Last segment</b>'}`;
     armAutopilot(); ccRunSegment(r);
   }catch(e){ $('#now').innerHTML='<span class="bad">Couldn’t reach vMix.</span>'; }
   drawRun();
 }
+document.addEventListener('click',e=>{ const j=e.target.closest&&e.target.closest('[data-jump]'); if(j) go(+j.dataset.jump); });
 $('#next').onclick=()=>go(IDX+1); $('#back').onclick=()=>go(Math.max(0,IDX-1));
 document.addEventListener('keydown',e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if(e.key===' '||e.key==='ArrowRight'||e.key==='PageDown'){ e.preventDefault(); go(IDX+1); }
