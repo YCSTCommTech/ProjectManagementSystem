@@ -26,7 +26,7 @@ ol{padding-left:20px}
 
 <div class="card"><h2>1 · Connect to vMix</h2>
   <ol class="hint"><li>In vMix: <b>Settings → Web Controller</b> → turn it on (port <b>8088</b>) → OK.</li><li>Click <b>Test connection</b>. If Chrome asks to allow access to devices on your local network, click <b>Allow</b>.</li></ol>
-  <div class="row"><input type="text" id="addr" value="http://127.0.0.1:8088"><button id="test">Test connection</button><span id="conn" class="hint"></span></div>
+  <div class="row"><input type="text" id="addr" value="http://192.168.40.124:8088"><button id="test">Test connection</button><span id="conn" class="hint"></span></div>
 </div>
 
 <div class="card"><h2>2 · Today’s graphics</h2>
@@ -87,12 +87,16 @@ async function load(){
 // vMix's Web API doesn't let web pages read its replies, so we can only tell "reached" vs "couldn't reach".
 async function vmix(params){
   const u=$('#addr').value.replace(/\/$/,'')+'/api/?'+new URLSearchParams(params).toString();
-  await fetch(u,{mode:'no-cors',cache:'no-store'});
+  const loop=/^https?:\/\/(127\.|localhost|\[::1\])/i.test(u);
+  // targetAddressSpace lets Chrome (Local Network Access) allow an https page to reach vMix on the school network after you click Allow.
+  await fetch(u,{mode:'no-cors',cache:'no-store',targetAddressSpace:loop?'loopback':'local'});
 }
+try{ const a=localStorage.getItem('jarvis_vmix_addr'); if(a) $('#addr').value=a; }catch(_){}
+$('#addr').onchange=()=>{ try{ localStorage.setItem('jarvis_vmix_addr',$('#addr').value.trim()); }catch(_){} };
 $('#test').onclick=async()=>{
   $('#conn').textContent='Checking…'; $('#conn').className='hint';
   try{ await vmix({}); $('#conn').textContent='✓ vMix answered'; $('#conn').className='ok'; }
-  catch(e){ $('#conn').innerHTML='✗ Couldn’t reach vMix. Is Web Controller on, and is this page open on the vMix computer? If Chrome blocked it, use the script below.'; $('#conn').className='bad'; }
+  catch(e){ $('#conn').innerHTML='✗ Couldn’t reach vMix. Is Web Controller on? On the vMix computer itself, try http://127.0.0.1:8088. If Chrome blocked it, use the script below.'; $('#conn').className='bad'; }
 };
 $('#add').onclick=async()=>{
   const done=new Set(added()), todo=slots.filter(s=>!done.has(s.key));
