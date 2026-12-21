@@ -37,6 +37,7 @@ ol{padding-left:20px}
   <table id="list"></table>
   <div class="row" style="margin-top:12px"><button class="primary" id="add" disabled>Add these to vMix</button><button id="spare">+ Add one spare announcement slot</button><span id="addres" class="hint"></span></div>
   <div class="row" style="margin-top:10px"><button id="rename">✏️ Rename inputs to today’s titles</button><label class="hint"><input type="checkbox" id="auto"> Keep names and order up to date automatically (leave this tab open on the vMix computer)</label><span id="renres" class="hint"></span></div>
+  <div class="row" style="margin-top:10px"><button id="tidy">🧹 Remove graphics we aren’t using today</button><span id="tidyres" class="hint">Only removes inputs this page added (extra announcement slots from a busier day, lunch on days with no menu; a spare slot you just added stays). Your other inputs are never touched. With the auto box checked it also does this every minute, adds any new graphic for today, and never removes anything mid-show.</span></div>
   <p class="hint">Slots follow the rundown: slot <b>Ann 1</b> is always that day’s first announcement, <b>Ann 2</b> the second, and so on, so you only add each slot once. Each input is <b>named after what it shows</b> (e.g. “ASVAB Results”); when the announcements change, click <b>Rename</b> or turn on automatic names. On a day with more announcements than slots, come back and add the missing ones. Slots with nothing that day show just the background.</p>
 </div>
 
@@ -99,6 +100,7 @@ let slots=[]; // {key,name,url,title}
 let ORDER=[]; let RUN=[]; let IDX=-1; let AUTO={level:0,start:'07:45'}; // slot keys in script order, e.g. ['Ann 1','Lunch','Ann 2']
 const LS='jarvis_vmix_added';
 const added=()=>{ try{ return JSON.parse(localStorage.getItem(LS)||'[]'); }catch(_){ return []; } };
+const unmarkAdded=n=>{ try{ localStorage.setItem(LS,JSON.stringify(added().filter(x=>x!==n))); const m=lastNames(); delete m[n]; localStorage.setItem(LSN,JSON.stringify(m)); }catch(_){} };
 const markAdded=n=>{ try{ localStorage.setItem(LS,JSON.stringify([...new Set([...added(),n])])); }catch(_){} };
 async function rpc(tpl){
   const r=await fetch(CFG.url.replace(/\/$/,'')+'/rest/v1/rpc/jarvis_graphics',{method:'POST',cache:'no-store',headers:{apikey:CFG.anonKey,Authorization:'Bearer '+CFG.anonKey,'Content-Type':'application/json'},body:JSON.stringify({p_tpl:tpl})});
@@ -175,9 +177,29 @@ async function renameAll(quiet){
   $('#renres').innerHTML=n?`<span class="ok">Renamed ${n} input${n===1?'':'s'}.</span>`:(quiet?$('#renres').innerHTML:'All names already match today.');
 }
 $('#rename').onclick=()=>renameAll(false);
+const SPARES=new Set(); // spare slots added by hand stay until this page is reloaded
+const midShow=()=>IDX>=0 && IDX<RUN.length-1;
+async function tidy(quiet){ // remove JARVIS graphics inputs not airing today; add today's missing ones (auto mode)
+  if(quiet && midShow()) return;
+  const want=new Set(slots.map(x=>x.key)), last=lastNames(); let gone=0, added_=0;
+  // keep the lunch input if today has no menu but lunch is in the run of show? No: no menu means nothing to show.
+  const lunchToday=slots.some(x=>x.key==='Lunch' && x.title);
+  for(const k of added()){
+    if(SPARES.has(k)) continue;
+    const unused=!want.has(k) || (k==='Lunch' && !lunchToday) ;
+    if(!unused) continue;
+    try{ await vmix({Function:'RemoveInput',Input:last[k]||k}); unmarkAdded(k); gone++; }catch(e){ if(!quiet) $('#tidyres').innerHTML='<span class="bad">Couldn’t reach vMix.</span>'; return; }
+  }
+  if(quiet){ const have=new Set(added());
+    for(const x of slots){ if(have.has(x.key) || !x.title) continue;
+      try{ await vmix({Function:'AddInput',Value:'Browser|'+x.url}); await new Promise(r=>setTimeout(r,1500)); await vmix({Function:'SetInputName',Input:x.url,Value:x.name}); markAdded(x.key); saveName(x.key,x.name); added_++; }catch(e){ return; } } }
+  if(gone||added_||!quiet) $('#tidyres').innerHTML=(gone?`<span class="ok">Removed ${gone} unused graphic${gone===1?'':'s'}.</span> `:(quiet?'':'Nothing unused to remove. '))+(added_?`<span class="ok">Added ${added_} new graphic${added_===1?'':'s'}.</span>`:'');
+  if(gone||added_) draw();
+}
+$('#tidy').onclick=()=>{ if(midShow() && !confirm('A show is in progress. Remove unused graphics anyway?')) return; tidy(false); };
 let autoT=null;
 $('#auto').onchange=e=>{ try{ localStorage.setItem('jarvis_vmix_auto',e.target.checked?'1':''); }catch(_){}
-  clearInterval(autoT); if(e.target.checked){ const tick=async()=>{ await load(); await renameAll(true); await reorder(true); }; tick(); autoT=setInterval(tick,60000); } };
+  clearInterval(autoT); if(e.target.checked){ const tick=async()=>{ await load(); await tidy(true); await renameAll(true); await reorder(true); }; tick(); autoT=setInterval(tick,60000); } };
 try{ if(localStorage.getItem('jarvis_vmix_auto')){ $('#auto').checked=true; setTimeout(()=>$('#auto').onchange({target:$('#auto')}),1500); } }catch(_){}
 const phUrl=()=>{ const l=$('#phLink').value.trim(), c=$('#phCap').value.trim(); return l?BASE+'graphics/photo/?src='+encodeURIComponent(l)+(c?'&cap='+encodeURIComponent(c):''):''; };
 $('#phPrev').onclick=()=>{ const u=phUrl(); if(!u){ $('#phRes').textContent='Paste a link first.'; return; } $('#phFrame').hidden=false; $('#phFrame').src=u; $('#phRes').textContent=''; };
@@ -363,7 +385,7 @@ const fmtT=t=>{ const h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=(t%60).to
 $('#ccVtt').onclick=()=>{ if(!ccLog.length){ $('#ccVttInfo').textContent='No captions recorded yet. Timing starts when you press ● Record.'; return; }
   const vtt='WEBVTT\n\n'+ccLog.map((c,i)=>`${i+1}\n${fmtT(c.start)} --> ${fmtT(c.end!=null?c.end:c.start+4)}\n${c.text}\n`).join('\n');
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([vtt],{type:'text/vtt'})); a.download='SpartanTV-'+new Date().toISOString().slice(0,10)+'.vtt'; a.click(); };
-$('#spare').onclick=()=>{ const n=slots.filter(s=>s.name.startsWith('Ann ')).length+1; slots.splice(n-1,0,annSlot(n,'')); draw(); };
+$('#spare').onclick=()=>{ const n=slots.filter(s=>s.name.startsWith('Ann ')).length+1; slots.splice(n-1,0,annSlot(n,'')); SPARES.add('Ann '+n); draw(); };
 $('#copyScript').onclick=()=>navigator.clipboard.writeText($('#script').value).then(()=>{ $('#copyScript').textContent='✓ Copied'; setTimeout(()=>$('#copyScript').textContent='📋 Copy script',1500); });
 load();
 setInterval(()=>{ if(!$('#auto').checked) load(); },60000);
