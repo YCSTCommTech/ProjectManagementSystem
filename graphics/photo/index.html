@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spartan TV · Photo</title>
+<!-- Shows one photo full-frame at 1920x1080 (whole photo visible, blurred copy fills the edges).
+     ?src=<image link or OneDrive share link>  &cap=<optional caption, e.g. "Photo: Ava A.">  -->
+<style>
+@font-face{font-family:"Autumn";src:local("Autumn"),local("Autumn Regular"),url("../fonts/Autumn-Regular.ttf") format("truetype");font-display:block}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:#000}
+#blur{position:absolute;inset:-60px;background-size:cover;background-position:center;filter:blur(40px) brightness(.55)}
+#img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#cap{position:absolute;left:95px;bottom:70px;color:#fff;font:italic 400 56px/1.1 "Autumn","Barlow Condensed",Impact,sans-serif;text-shadow:0 3px 14px rgba(0,0,0,.7)}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9DB0A5;font:28px system-ui,sans-serif;text-align:center;padding:0 200px}
+</style></head>
+<body><div id="stage"><div id="blur"></div><img id="img" alt=""><div id="cap"></div><div id="msg"></div></div>
+<script>
+// OneDrive/SharePoint share links point to a viewer page, not the picture. Turn them into a direct image link.
+function directLink(u){
+  u=String(u||'').trim(); if(!u) return '';
+  try{
+    const url=new URL(u), h=url.hostname.toLowerCase();
+    if(h==='1drv.ms'||h.endsWith('onedrive.live.com')){
+      const b64=btoa(unescape(encodeURIComponent(u))).replace(/=+$/,'').replace(/\//g,'_').replace(/\+/g,'-');
+      return 'https://api.onedrive.com/v1.0/shares/u!'+b64+'/root/content';
+    }
+    if(h.endsWith('sharepoint.com')){ url.searchParams.set('download','1'); return url.toString(); }
+  }catch(_){}
+  return u;
+}
+const q=new URLSearchParams(location.search), src=directLink(q.get('src')), cap=q.get('cap')||'';
+const img=document.getElementById('img'), msg=document.getElementById('msg');
+function fit(){ const s=Math.min(innerWidth/1920,innerHeight/1080), st=document.getElementById('stage'); st.style.transform=`translate(${(innerWidth-1920*s)/2}px,${(innerHeight-1080*s)/2}px) scale(${s})`; }
+addEventListener('resize',fit); fit();
+document.getElementById('cap').textContent=cap;
+if(!src){ msg.textContent='No photo link yet.'; }
+else{
+  img.onload=()=>{ msg.textContent=''; document.getElementById('blur').style.backgroundImage=`url("${src.replace(/"/g,'%22')}")`; };
+  img.onerror=()=>{ msg.textContent='Couldn’t load that photo. In OneDrive, share it with “Anyone with the link” (not just people at York Tech) and copy that link.'; };
+  img.src=src;
+}
+</script></body></html>

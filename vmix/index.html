@@ -37,6 +37,14 @@ ol{padding-left:20px}
   <p class="hint">Slots follow the rundown: slot <b>Ann 1</b> is always that day’s first announcement, <b>Ann 2</b> the second, and so on, so you only add each slot once. Each input is <b>named after what it shows</b> (e.g. “ASVAB Results”); when the announcements change, click <b>Rename</b> or turn on automatic names. On a day with more announcements than slots, come back and add the missing ones. Slots with nothing that day show just the background.</p>
 </div>
 
+<div class="card"><h2>3 · Air a student photo</h2>
+  <ol class="hint"><li>In OneDrive, right-click the photo → <b>Share</b> → set it to <b>Anyone with the link</b> → <b>Copy link</b>.</li><li>Paste it here, add a caption if you want, and check the preview.</li><li>Click <b>Send to vMix</b>. It adds a Web Browser input named after the caption.</li></ol>
+  <div class="row"><input type="text" id="phLink" placeholder="Paste the OneDrive (or any image) link" style="flex:1"></div>
+  <div class="row" style="margin-top:8px"><input type="text" id="phCap" placeholder="Caption (optional), e.g. Photo: Ava A." style="flex:1"><button id="phPrev">👁 Preview</button><button class="primary" id="phSend">Send to vMix</button></div>
+  <iframe id="phFrame" title="Photo preview" style="width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:10px;margin-top:10px;background:#000" hidden></iframe>
+  <p class="hint" id="phRes"></p>
+</div>
+
 <div class="card"><h2>Didn’t work? Use a vMix script instead</h2>
   <p class="hint">This runs inside vMix, so Chrome can’t block it. In vMix: <b>Settings → Scripting → Add</b>, name it <b>JARVIS graphics</b>, paste this, click <b>OK</b>, then select it and click <b>Start</b>.</p>
   <textarea id="script" rows="9" readonly></textarea>
@@ -128,6 +136,13 @@ let autoT=null;
 $('#auto').onchange=e=>{ try{ localStorage.setItem('jarvis_vmix_auto',e.target.checked?'1':''); }catch(_){}
   clearInterval(autoT); if(e.target.checked){ const tick=async()=>{ await load(); await renameAll(true); }; tick(); autoT=setInterval(tick,60000); } };
 try{ if(localStorage.getItem('jarvis_vmix_auto')){ $('#auto').checked=true; setTimeout(()=>$('#auto').onchange({target:$('#auto')}),1500); } }catch(_){}
+const phUrl=()=>{ const l=$('#phLink').value.trim(), c=$('#phCap').value.trim(); return l?BASE+'graphics/photo/?src='+encodeURIComponent(l)+(c?'&cap='+encodeURIComponent(c):''):''; };
+$('#phPrev').onclick=()=>{ const u=phUrl(); if(!u){ $('#phRes').textContent='Paste a link first.'; return; } $('#phFrame').hidden=false; $('#phFrame').src=u; $('#phRes').textContent=''; };
+$('#phSend').onclick=async()=>{ const u=phUrl(); if(!u){ $('#phRes').textContent='Paste a link first.'; return; }
+  const name=nameFor('Photo',$('#phCap').value.trim()||('Photo '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})));
+  try{ await vmix({Function:'AddInput',Value:'Browser|'+u}); await new Promise(r=>setTimeout(r,1500)); await vmix({Function:'SetInputName',Input:u,Value:name});
+    $('#phRes').innerHTML=`<span class="ok">Sent to vMix as “${escapeHtml(name)}”.</span>`; }
+  catch(e){ $('#phRes').innerHTML='<span class="bad">Couldn’t reach vMix.</span> Check step 1.'; } };
 $('#spare').onclick=()=>{ const n=slots.filter(s=>s.name.startsWith('Ann ')).length+1; slots.splice(n-1,0,annSlot(n,'')); draw(); };
 $('#copyScript').onclick=()=>navigator.clipboard.writeText($('#script').value).then(()=>{ $('#copyScript').textContent='✓ Copied'; setTimeout(()=>$('#copyScript').textContent='📋 Copy script',1500); });
 load();
