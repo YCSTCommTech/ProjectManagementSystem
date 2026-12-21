@@ -16,7 +16,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
 /* weight 400 + no synthetic bold: Autumn only has one weight, so asking for bold made the browser fake-bold it and fill in the holes in letters like e and a */
 .t{position:absolute;left:95px;color:#fff;font-family:"Autumn","Barlow Condensed",Impact,sans-serif;font-style:italic;font-weight:400;font-synthesis:style;-webkit-font-smoothing:antialiased;white-space:nowrap}
 #title{top:99px;font-size:130px;line-height:1}
-#words{top:247px;font-size:72px;line-height:1.0}
+#words{top:247px;font-size:72px;line-height:1.389} /* 100px between lines at 72px; scales if the text shrinks to fit */
 #words div{white-space:nowrap}
 .empty .t{display:none}
 </style>
