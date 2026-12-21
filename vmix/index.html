@@ -62,6 +62,7 @@ ol{padding-left:20px}
   <div class="row"><label class="hint">Mode <select id="ccMode"><option value="off">Off</option><option value="auto">Auto (script + live speech)</option><option value="script">Script only</option><option value="speech">Live speech only</option><option value="type">Type only</option></select></label>
     <label class="hint">Reading speed <input type="range" id="ccWpm" min="110" max="200" step="5" value="155" style="vertical-align:middle"> <span id="ccWpmV">155</span> wpm</label>
     <button id="ccBack" title="Previous caption">⏪</button><button id="ccFwd" title="Next caption">⏩</button><button id="ccClear">Clear</button></div>
+  <div class="row" style="margin-top:6px"><span class="hint">Live speech:</span> <b id="ccMic">off</b> <span class="hint" id="ccHeard"></span></div>
   <div class="row" style="margin-top:8px"><span class="hint">On air now:</span> <b id="ccNow" style="white-space:pre-line">—</b></div>
   <div class="row" style="margin-top:8px"><textarea id="ccType" rows="2" placeholder="Type a caption and press Ctrl+Enter" style="flex:1"></textarea><button id="ccSend">Send</button></div>
   <details style="margin-top:10px"><summary class="hint">Set up the captions input in vMix (once)</summary>
@@ -371,19 +372,26 @@ $('#ccBack').onclick=()=>{ if(ccQ.length){ ccI=Math.max(0,ccI-1); ccStep(); } };
 $('#ccClear').onclick=()=>{ clearTimeout(ccT); ccQ=[]; ccPush(''); };
 $('#ccWpm').oninput=e=>$('#ccWpmV').textContent=e.target.value;
 $('#ccMode').onchange=e=>{ try{ localStorage.setItem('jarvis_cc_mode',e.target.value); }catch(_){} if(e.target.value==='speech') speechOn(); else if(e.target.value!=='auto') speechOff(); if(e.target.value==='off'){ clearTimeout(ccT); ccPush(''); } };
-try{ const m=localStorage.getItem('jarvis_cc_mode'); if(m) $('#ccMode').value=m; }catch(_){}
+try{ const m=localStorage.getItem('jarvis_cc_mode'); if(m) $('#ccMode').value=m; if(m==='speech') setTimeout(speechOn,500); }catch(_){}
 function ccTyped(){ const t=$('#ccType').value.trim(); if(!t) return; clearTimeout(ccT); ccQ=ccChunks(t); ccI=0; ccStep(); $('#ccType').value=''; }
 $('#ccSend').onclick=ccTyped; $('#ccType').onkeydown=e=>{ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); ccTyped(); } };
 // Live speech: Chrome's built-in speech recognition (no install, about a second behind)
 function speechOn(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){ log('Live speech needs Chrome.'); return; } if(speaking) return;
-  rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; speaking=true;
+  rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; speaking=true; micState('starting…');
+  rec.onstart=()=>micState('🎤 listening'); rec.onaudiostart=()=>micState('🎤 listening (mic is on)'); rec.onspeechstart=()=>micState('🎤 hearing speech');
   let line='';
   rec.onresult=e=>{ let interim='', fin=''; for(let i=e.resultIndex;i<e.results.length;i++){ const t=e.results[i][0].transcript; if(e.results[i].isFinal) fin+=t; else interim+=t; }
-    const show=(fin||interim).trim(); if(!show) return; const ch=ccChunks(show); const last=ch[ch.length-1]; if(last) ccPush(last.text); };
-  rec.onerror=e=>{ if(e.error==='not-allowed') { log('Microphone blocked. Allow it in Chrome to use live speech.'); speaking=false; } };
+    const show=(fin||interim).trim(); if(!show) return; $('#ccHeard').textContent='Heard: '+show.slice(-60); const ch=ccChunks(show); const last=ch[ch.length-1]; if(last) ccPush(last.text); };
+  rec.onerror=e=>{ const m={ 'not-allowed':'✗ Chrome blocked the microphone. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
+      'service-not-allowed':'✗ Chrome blocked the microphone. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
+      'audio-capture':'✗ No microphone found. Set a default recording device in Windows Sound settings.',
+      'network':'✗ Chrome’s speech service can’t be reached. The school network may be blocking it (it uses Google’s servers).',
+      'no-speech':'🎤 listening (no speech heard yet: check the default mic and its level)' };
+    micState(m[e.error]||('✗ '+e.error)); if(/not-allowed|audio-capture|network/.test(e.error)) speaking=false; };
   rec.onend=()=>{ if(speaking) try{ rec.start(); }catch(_){} };
   try{ rec.start(); }catch(_){} }
-function speechOff(){ speaking=false; try{ rec&&rec.stop(); }catch(_){} }
+function micState(t){ $('#ccMic').textContent=t; }
+function speechOff(){ if(speaking) micState('off'); speaking=false; try{ rec&&rec.stop(); }catch(_){} }
 $('#ccAdd').onclick=async()=>{ try{ await vmix({Function:'AddInput',Value:'Browser|'+CCURL}); await new Promise(r=>setTimeout(r,1500)); await vmix({Function:'SetInputName',Input:CCURL,Value:'Captions'}); log('Captions input added. Put it on an overlay.'); }catch(e){ log('Couldn’t reach vMix.'); } };
 // .vtt for the posted episode
 const fmtT=t=>{ const h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=(t%60).toFixed(3).padStart(6,'0'); return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${s}`; };
