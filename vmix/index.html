@@ -37,6 +37,22 @@ ol{padding-left:20px}
   <p class="hint">Slots follow the rundown: slot <b>Ann 1</b> is always that day’s first announcement, <b>Ann 2</b> the second, and so on, so you only add each slot once. Each input is <b>named after what it shows</b> (e.g. “ASVAB Results”); when the announcements change, click <b>Rename</b> or turn on automatic names. On a day with more announcements than slots, come back and add the missing ones. Slots with nothing that day show just the background.</p>
 </div>
 
+<div class="card" id="showcard"><h2>🎬 Show controller <span class="lab">Level 2 · One-button</span></h2>
+  <p class="hint">Each row is a piece of today’s show in script order. Set what vMix should show for it once (JARVIS remembers on this computer). During the show, press <b>Next</b> (or <b>Space</b> / <b>→</b>) and JARVIS switches vMix for you. <b>←</b> goes back.</p>
+  <div class="row" style="margin-bottom:8px">
+    <label class="hint">Transition <select id="trans"><option value="Fade">Fade</option><option value="Cut">Cut</option><option value="Merge">Merge</option></select></label>
+    <label class="hint"><input type="checkbox" id="dry"> Dry run (show what it would do, don’t touch vMix)</label>
+  </div>
+  <table id="run"></table>
+  <datalist id="inputs"></datalist>
+  <div class="row" style="margin-top:12px;position:sticky;bottom:0;background:var(--card);padding:8px 0">
+    <button id="back">← Back</button><button class="primary" id="next" style="font-size:18px;padding:10px 26px">Next ▶</button>
+    <span id="now" class="hint"></span><span style="flex:1"></span>
+    <button id="extOn">● Start External</button><button id="extOff">Stop External</button><button id="recOn">● Record</button><button id="recOff">Stop Rec</button>
+  </div>
+  <p class="hint" id="log"></p>
+</div>
+
 <div class="card"><h2>Put graphics in script order</h2>
   <p class="hint">Moves the JARVIS graphics inputs in vMix into the order they run in today’s script. It only swaps the graphics among the spots they already use, so everything else (cameras, Intro, Pledge, Weather, Ticker, the localhost browser…) stays exactly where it is.</p>
   <ol class="hint"><li><b>Once:</b> in vMix, <b>Settings → Scripting → Add</b>, name it exactly <b>JARVIS reorder</b>, paste the script below, click <b>OK</b>.</li><li>Then click <b>Reorder in vMix</b> any time (or let the automatic option above do it).</li></ol>
@@ -64,7 +80,7 @@ ol{padding-left:20px}
 const CFG=window.JARVIS_CONFIG||{}, BASE=location.href.replace(/[#?].*$/,'').replace(/vmix\/?(index\.html)?$/,'');
 const $=s=>document.querySelector(s);
 let slots=[]; // {key,name,url,title}
-let ORDER=[]; // slot keys in script order, e.g. ['Ann 1','Lunch','Ann 2']
+let ORDER=[]; let RUN=[]; let IDX=-1; // slot keys in script order, e.g. ['Ann 1','Lunch','Ann 2']
 const LS='jarvis_vmix_added';
 const added=()=>{ try{ return JSON.parse(localStorage.getItem(LS)||'[]'); }catch(_){ return []; } };
 const markAdded=n=>{ try{ localStorage.setItem(LS,JSON.stringify([...new Set([...added(),n])])); }catch(_){} };
@@ -82,7 +98,7 @@ function draw(){
   const done=new Set(added());
   $('#list').innerHTML='<tr><th>Slot</th><th>vMix input name today</th><th>Link</th><th></th></tr>'+slots.map(s=>`<tr><td>${s.key}</td><td><b>${escapeHtml(s.name)}</b></td><td><code>${s.url}</code></td><td>${done.has(s.key)?'<span class="ok">added</span>':''}</td></tr>`).join('');
   $('#add').disabled=!slots.length;
-  $('#script').value=vmixScript();
+  $('#script').value=vmixScript(); drawRun();
   const names=orderNames(); $('#ordlist').innerHTML=names.length?'Today’s order: '+names.map(escapeHtml).join(' → '):'';
 }
 function escapeHtml(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -92,7 +108,7 @@ function vmixScript(){
 }
 async function load(){
   try{
-    const anns=await rpc('announcement'), lunch=await rpc('lunch'); try{ ORDER=await rpc('order'); }catch(_){ ORDER=[]; }
+    const anns=await rpc('announcement'), lunch=await rpc('lunch'); try{ ORDER=await rpc('order'); }catch(_){ ORDER=[]; } try{ RUN=await rpc('run'); }catch(_){ RUN=[]; }
     slots=anns.map((a,i)=>annSlot(i+1,a.title));
     if(!slots.length) slots=[annSlot(1,'')];
     slots.push({key:'Lunch',url:BASE+'graphics/lunch/',title:lunch.length?(lunch[0].words||[]).join(', '):'',name:'Lunch'});
@@ -206,6 +222,49 @@ async function reorder(quiet){
   catch(e){ if(!quiet) $('#ordres').innerHTML='<span class="bad">Couldn’t reach vMix.</span>'; }
 }
 $('#reorder').onclick=()=>reorder(false);
+/* ---------- Show controller (level 2) ---------- */
+const LSM='jarvis_vmix_map';
+const getMap=()=>{ try{ return JSON.parse(localStorage.getItem(LSM)||'{}'); }catch(_){ return {}; } };
+const setMap=(id,v)=>{ try{ const m=getMap(); m[id]={...(m[id]||{}),...v}; localStorage.setItem(LSM,JSON.stringify(m)); }catch(_){} };
+function rowDefault(r){ const last=lastNames(); if(r.type==='ann') return {cut:last[r.slot]||slots.find(s=>s.key===r.slot)?.name||r.slot,overlay:'',play:false};
+  if(r.type==='lunch') return {cut:last['Lunch']||'Lunch',overlay:'',play:false}; return {cut:'',overlay:'',play:r.type==='video'}; }
+const rowCfg=r=>({...rowDefault(r),...(getMap()[r.id]||{})});
+const secs=r=>r.type==='video'?null:Math.max(3,Math.round((r.words||0)/2.6)); // ~155 words a minute
+function drawRun(){
+  const names=[...new Set([...slots.map(s=>lastNames()[s.key]||s.name),'Camera 1','Camera 2','2-Shot','Intro','Pledge to Flag','Weather','Outro'])];
+  $('#inputs').innerHTML=names.map(n=>`<option value="${escapeHtml(n)}">`).join('');
+  if(!RUN.length){ $('#run').innerHTML='<tr><td class="hint">No rundown published for today yet. Open Spartan TV in JARVIS once (as Mr. P or a Student Assistant), then refresh this page.</td></tr>'; return; }
+  $('#run').innerHTML='<tr><th>#</th><th>Segment</th><th>vMix: cut to</th><th>Overlay</th><th>Play video</th><th>Est.</th></tr>'+RUN.map((r,i)=>{ const c=rowCfg(r), t=secs(r);
+    return `<tr style="${i===IDX?'background:rgba(0,149,76,.15);':''}"><td>${i+1}</td><td><b>${escapeHtml(r.name)}</b>${r.type==='ann'?' <span class="hint">('+r.slot+')</span>':''}</td>
+      <td><input type="text" list="inputs" data-map="${escapeHtml(r.id)}" data-f="cut" value="${escapeHtml(c.cut)}" placeholder="input name" style="min-width:150px"></td>
+      <td><input type="text" list="inputs" data-map="${escapeHtml(r.id)}" data-f="overlay" value="${escapeHtml(c.overlay)}" placeholder="(none)" style="min-width:120px"></td>
+      <td><input type="checkbox" data-map="${escapeHtml(r.id)}" data-f="play" ${c.play?'checked':''}></td><td class="hint">${t?'~'+t+'s':'video'}</td></tr>`; }).join('');
+}
+document.addEventListener('change',e=>{ const el=e.target; if(!el.dataset||!el.dataset.map) return; setMap(el.dataset.map,{[el.dataset.f]:el.type==='checkbox'?el.checked:el.value.trim()}); });
+let overlayOn=false;
+async function send(params,label){ const line=Object.entries(params).map(([k,v])=>k+'='+v).join(' '); log(($('#dry').checked?'[dry run] ':'')+line);
+  if($('#dry').checked) return; await vmix(params); }
+function log(t){ const el=$('#log'); el.innerHTML=(escapeHtml(t)+'<br>'+el.innerHTML).split('<br>').slice(0,6).join('<br>'); }
+async function go(i){
+  if(i<0||i>=RUN.length) return; IDX=i; const r=RUN[i], c=rowCfg(r), tr=$('#trans').value;
+  try{
+    if(overlayOn){ await send({Function:'OverlayInput1Out'}); overlayOn=false; }
+    if(c.cut){ await send(tr==='Cut'?{Function:'CutDirect',Input:c.cut}:{Function:tr,Input:c.cut,Duration:'500'}); }
+    if(c.play && c.cut){ await send({Function:'Play',Input:c.cut}); }
+    if(c.overlay){ await send({Function:'OverlayInput1In',Input:c.overlay}); overlayOn=true; }
+    $('#now').innerHTML=`<b>Now:</b> ${escapeHtml(r.name)}${RUN[i+1]?` · <b>Next:</b> ${escapeHtml(RUN[i+1].name)}`:' · <b>Last segment</b>'}`;
+  }catch(e){ $('#now').innerHTML='<span class="bad">Couldn’t reach vMix.</span>'; }
+  drawRun();
+}
+$('#next').onclick=()=>go(IDX+1); $('#back').onclick=()=>go(Math.max(0,IDX-1));
+document.addEventListener('keydown',e=>{ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if(e.key===' '||e.key==='ArrowRight'||e.key==='PageDown'){ e.preventDefault(); go(IDX+1); }
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){ e.preventDefault(); go(Math.max(0,IDX-1)); } });
+const confirmSend=(q,p)=>()=>{ if(confirm(q)) send(p).catch(()=>log('Couldn’t reach vMix.')); };
+$('#extOn').onclick=confirmSend('Start the External output (go live to classrooms)?',{Function:'StartExternal'});
+$('#extOff').onclick=confirmSend('Stop the External output?',{Function:'StopExternal'});
+$('#recOn').onclick=confirmSend('Start recording?',{Function:'StartRecording'});
+$('#recOff').onclick=confirmSend('Stop recording?',{Function:'StopRecording'});
 $('#spare').onclick=()=>{ const n=slots.filter(s=>s.name.startsWith('Ann ')).length+1; slots.splice(n-1,0,annSlot(n,'')); draw(); };
 $('#copyScript').onclick=()=>navigator.clipboard.writeText($('#script').value).then(()=>{ $('#copyScript').textContent='✓ Copied'; setTimeout(()=>$('#copyScript').textContent='📋 Copy script',1500); });
 load();
