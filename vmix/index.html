@@ -33,7 +33,8 @@ ol{padding-left:20px}
   <p class="hint" id="when">Loading from JARVIS…</p>
   <table id="list"></table>
   <div class="row" style="margin-top:12px"><button class="primary" id="add" disabled>Add these to vMix</button><button id="spare">+ Add one spare announcement slot</button><span id="addres" class="hint"></span></div>
-  <p class="hint">Slots follow the rundown: <b>Ann 1</b> is always that day’s first announcement, <b>Ann 2</b> the second, and so on, so you only add each slot once. On a day with more announcements than slots, come back and add the missing ones. Slots with nothing that day show just the background.</p>
+  <div class="row" style="margin-top:10px"><button id="rename">✏️ Rename inputs to today’s titles</button><label class="hint"><input type="checkbox" id="auto"> Keep names up to date automatically (leave this tab open on the vMix computer)</label><span id="renres" class="hint"></span></div>
+  <p class="hint">Slots follow the rundown: slot <b>Ann 1</b> is always that day’s first announcement, <b>Ann 2</b> the second, and so on, so you only add each slot once. Each input is <b>named after what it shows</b> (e.g. “ASVAB Results”); when the announcements change, click <b>Rename</b> or turn on automatic names. On a day with more announcements than slots, come back and add the missing ones. Slots with nothing that day show just the background.</p>
 </div>
 
 <div class="card"><h2>Didn’t work? Use a vMix script instead</h2>
@@ -53,28 +54,33 @@ async function rpc(tpl){
   const r=await fetch(CFG.url.replace(/\/$/,'')+'/rest/v1/rpc/jarvis_graphics',{method:'POST',cache:'no-store',headers:{apikey:CFG.anonKey,Authorization:'Bearer '+CFG.anonKey,'Content-Type':'application/json'},body:JSON.stringify({p_tpl:tpl})});
   if(!r.ok) throw new Error('JARVIS '+r.status); const j=await r.json(); return (j&&j.items)||[];
 }
-function annSlot(n,title){ return {name:'Ann '+n, url:BASE+'graphics/announcement/?n='+n, title}; }
+function annSlot(n,title){ return {key:'Ann '+n, url:BASE+'graphics/announcement/?n='+n, title, name:nameFor('Ann '+n,title)}; }
+// The vMix input is named after what it shows today (e.g. "ASVAB Results"); empty slots fall back to "Ann 3".
+function nameFor(key,title){ const t=String(title||'').replace(/[|&"]/g,' ').replace(/\s+/g,' ').trim().slice(0,60); return t?(key==='Lunch'?'Lunch: '+t:t):key; }
+const LSN='jarvis_vmix_names';
+const lastNames=()=>{ try{ return JSON.parse(localStorage.getItem(LSN)||'{}'); }catch(_){ return {}; } };
+const saveName=(key,name)=>{ try{ const m=lastNames(); m[key]=name; localStorage.setItem(LSN,JSON.stringify(m)); }catch(_){} };
 function draw(){
   const done=new Set(added());
-  $('#list').innerHTML='<tr><th>vMix input</th><th>Today</th><th>Link</th><th></th></tr>'+slots.map(s=>`<tr><td><b>${s.name}</b></td><td>${s.title?escapeHtml(s.title):'<span class="hint">(empty today)</span>'}</td><td><code>${s.url}</code></td><td>${done.has(s.name)?'<span class="ok">added</span>':''}</td></tr>`).join('');
+  $('#list').innerHTML='<tr><th>Slot</th><th>vMix input name today</th><th>Link</th><th></th></tr>'+slots.map(s=>`<tr><td>${s.key}</td><td><b>${escapeHtml(s.name)}</b></td><td><code>${s.url}</code></td><td>${done.has(s.key)?'<span class="ok">added</span>':''}</td></tr>`).join('');
   $('#add').disabled=!slots.length;
   $('#script').value=vmixScript();
 }
 function escapeHtml(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function vmixScript(){
   return "' JARVIS graphics: adds a Web Browser input for each slot, then names it\n"+slots.map(s=>
-    `API.Function("AddInput", Value:="Browser|${s.url}")\nSleep(1500)\nAPI.Function("SetInputName", Input:="${s.url}", Value:="${s.name}")`).join('\nSleep(500)\n');
+    `API.Function("AddInput", Value:="Browser|${s.url}")\nSleep(1500)\nAPI.Function("SetInputName", Input:="${s.url}", Value:="${s.name.replace(/"/g,'')}")`).join('\nSleep(500)\n');
 }
 async function load(){
   try{
     const anns=await rpc('announcement'), lunch=await rpc('lunch');
     slots=anns.map((a,i)=>annSlot(i+1,a.title));
     if(!slots.length) slots=[annSlot(1,'')];
-    slots.push({name:'Lunch',url:BASE+'graphics/lunch/',title:lunch.length?(lunch[0].words||[]).join(', '):''});
+    slots.push({key:'Lunch',url:BASE+'graphics/lunch/',title:lunch.length?(lunch[0].words||[]).join(', '):'',name:'Lunch'});
     $('#when').textContent=`${anns.length} announcement${anns.length===1?'':'s'} airing today${lunch.length?' and a lunch menu':''}. These are the inputs to add:`;
   }catch(e){
     $('#when').innerHTML='<span class="bad">Couldn’t read today’s graphics from JARVIS.</span> '+escapeHtml(e.message);
-    slots=[annSlot(1,''),annSlot(2,''),annSlot(3,''),{name:'Lunch',url:BASE+'graphics/lunch/',title:''}];
+    slots=[annSlot(1,''),annSlot(2,''),annSlot(3,''),{key:'Lunch',url:BASE+'graphics/lunch/',title:'',name:'Lunch'}];
   }
   draw();
 }
@@ -89,7 +95,7 @@ $('#test').onclick=async()=>{
   catch(e){ $('#conn').innerHTML='✗ Couldn’t reach vMix. Is Web Controller on, and is this page open on the vMix computer? If Chrome blocked it, use the script below.'; $('#conn').className='bad'; }
 };
 $('#add').onclick=async()=>{
-  const done=new Set(added()), todo=slots.filter(s=>!done.has(s.name));
+  const done=new Set(added()), todo=slots.filter(s=>!done.has(s.key));
   if(!todo.length && !confirm('These were already added from this computer. Add them again anyway?')) return;
   const list=todo.length?todo:slots;
   $('#add').disabled=true; let ok=0;
@@ -99,12 +105,25 @@ $('#add').onclick=async()=>{
       await vmix({Function:'AddInput',Value:'Browser|'+s.url});
       await new Promise(r=>setTimeout(r,1500));
       await vmix({Function:'SetInputName',Input:s.url,Value:s.name});
-      markAdded(s.name); ok++;
+      markAdded(s.key); saveName(s.key,s.name); ok++;
     }catch(e){ $('#addres').innerHTML='<span class="bad">Stopped: couldn’t reach vMix.</span> Try the script below.'; break; }
   }
-  if(ok) $('#addres').innerHTML=`<span class="ok">Sent ${ok} input${ok===1?'':'s'} to vMix.</span> Check vMix: each should be named (Ann 1, Ann 2…, Lunch).`;
+  if(ok) $('#addres').innerHTML=`<span class="ok">Sent ${ok} input${ok===1?'':'s'} to vMix.</span> Check vMix: each is named after what it shows today.`;
   $('#add').disabled=false; draw();
 };
+async function renameAll(quiet){
+  const last=lastNames(); let n=0;
+  for(const s of slots){
+    const was=last[s.key]||(added().includes(s.key)?s.key:null); if(!was || was===s.name) continue;
+    try{ await vmix({Function:'SetInputName',Input:was,Value:s.name}); saveName(s.key,s.name); n++; }catch(e){ if(!quiet) $('#renres').innerHTML='<span class="bad">Couldn’t reach vMix.</span>'; return; }
+  }
+  $('#renres').innerHTML=n?`<span class="ok">Renamed ${n} input${n===1?'':'s'}.</span>`:(quiet?$('#renres').innerHTML:'All names already match today.');
+}
+$('#rename').onclick=()=>renameAll(false);
+let autoT=null;
+$('#auto').onchange=e=>{ try{ localStorage.setItem('jarvis_vmix_auto',e.target.checked?'1':''); }catch(_){}
+  clearInterval(autoT); if(e.target.checked){ const tick=async()=>{ await load(); await renameAll(true); }; tick(); autoT=setInterval(tick,60000); } };
+try{ if(localStorage.getItem('jarvis_vmix_auto')){ $('#auto').checked=true; setTimeout(()=>$('#auto').onchange({target:$('#auto')}),1500); } }catch(_){}
 $('#spare').onclick=()=>{ const n=slots.filter(s=>s.name.startsWith('Ann ')).length+1; slots.splice(n-1,0,annSlot(n,'')); draw(); };
 $('#copyScript').onclick=()=>navigator.clipboard.writeText($('#script').value).then(()=>{ $('#copyScript').textContent='✓ Copied'; setTimeout(()=>$('#copyScript').textContent='📋 Copy script',1500); });
 load();
