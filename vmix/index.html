@@ -33,8 +33,17 @@ ol{padding-left:20px}
   <p class="hint" id="when">Loading from JARVIS…</p>
   <table id="list"></table>
   <div class="row" style="margin-top:12px"><button class="primary" id="add" disabled>Add these to vMix</button><button id="spare">+ Add one spare announcement slot</button><span id="addres" class="hint"></span></div>
-  <div class="row" style="margin-top:10px"><button id="rename">✏️ Rename inputs to today’s titles</button><label class="hint"><input type="checkbox" id="auto"> Keep names up to date automatically (leave this tab open on the vMix computer)</label><span id="renres" class="hint"></span></div>
+  <div class="row" style="margin-top:10px"><button id="rename">✏️ Rename inputs to today’s titles</button><label class="hint"><input type="checkbox" id="auto"> Keep names and order up to date automatically (leave this tab open on the vMix computer)</label><span id="renres" class="hint"></span></div>
   <p class="hint">Slots follow the rundown: slot <b>Ann 1</b> is always that day’s first announcement, <b>Ann 2</b> the second, and so on, so you only add each slot once. Each input is <b>named after what it shows</b> (e.g. “ASVAB Results”); when the announcements change, click <b>Rename</b> or turn on automatic names. On a day with more announcements than slots, come back and add the missing ones. Slots with nothing that day show just the background.</p>
+</div>
+
+<div class="card"><h2>Put graphics in script order</h2>
+  <p class="hint">Moves the JARVIS graphics inputs in vMix into the order they run in today’s script. It only swaps the graphics among the spots they already use, so everything else (cameras, Intro, Pledge, Weather, Ticker, the localhost browser…) stays exactly where it is.</p>
+  <ol class="hint"><li><b>Once:</b> in vMix, <b>Settings → Scripting → Add</b>, name it exactly <b>JARVIS reorder</b>, paste the script below, click <b>OK</b>.</li><li>Then click <b>Reorder in vMix</b> any time (or let the automatic option above do it).</li></ol>
+  <div class="row"><button class="primary" id="reorder">↕️ Reorder in vMix</button><span id="ordres" class="hint"></span></div>
+  <p class="hint" id="ordlist"></p>
+  <textarea id="reScript" rows="8" readonly></textarea>
+  <div class="row" style="margin-top:8px"><button id="copyRe">📋 Copy reorder script</button></div>
 </div>
 
 <div class="card"><h2>3 · Air a student photo</h2>
@@ -54,7 +63,8 @@ ol{padding-left:20px}
 <script>
 const CFG=window.JARVIS_CONFIG||{}, BASE=location.href.replace(/[#?].*$/,'').replace(/vmix\/?(index\.html)?$/,'');
 const $=s=>document.querySelector(s);
-let slots=[]; // {name,url,title}
+let slots=[]; // {key,name,url,title}
+let ORDER=[]; // slot keys in script order, e.g. ['Ann 1','Lunch','Ann 2']
 const LS='jarvis_vmix_added';
 const added=()=>{ try{ return JSON.parse(localStorage.getItem(LS)||'[]'); }catch(_){ return []; } };
 const markAdded=n=>{ try{ localStorage.setItem(LS,JSON.stringify([...new Set([...added(),n])])); }catch(_){} };
@@ -73,6 +83,7 @@ function draw(){
   $('#list').innerHTML='<tr><th>Slot</th><th>vMix input name today</th><th>Link</th><th></th></tr>'+slots.map(s=>`<tr><td>${s.key}</td><td><b>${escapeHtml(s.name)}</b></td><td><code>${s.url}</code></td><td>${done.has(s.key)?'<span class="ok">added</span>':''}</td></tr>`).join('');
   $('#add').disabled=!slots.length;
   $('#script').value=vmixScript();
+  const names=orderNames(); $('#ordlist').innerHTML=names.length?'Today’s order: '+names.map(escapeHtml).join(' → '):'';
 }
 function escapeHtml(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function vmixScript(){
@@ -81,7 +92,7 @@ function vmixScript(){
 }
 async function load(){
   try{
-    const anns=await rpc('announcement'), lunch=await rpc('lunch');
+    const anns=await rpc('announcement'), lunch=await rpc('lunch'); try{ ORDER=await rpc('order'); }catch(_){ ORDER=[]; }
     slots=anns.map((a,i)=>annSlot(i+1,a.title));
     if(!slots.length) slots=[annSlot(1,'')];
     slots.push({key:'Lunch',url:BASE+'graphics/lunch/',title:lunch.length?(lunch[0].words||[]).join(', '):'',name:'Lunch'});
@@ -134,7 +145,7 @@ async function renameAll(quiet){
 $('#rename').onclick=()=>renameAll(false);
 let autoT=null;
 $('#auto').onchange=e=>{ try{ localStorage.setItem('jarvis_vmix_auto',e.target.checked?'1':''); }catch(_){}
-  clearInterval(autoT); if(e.target.checked){ const tick=async()=>{ await load(); await renameAll(true); }; tick(); autoT=setInterval(tick,60000); } };
+  clearInterval(autoT); if(e.target.checked){ const tick=async()=>{ await load(); await renameAll(true); await reorder(true); }; tick(); autoT=setInterval(tick,60000); } };
 try{ if(localStorage.getItem('jarvis_vmix_auto')){ $('#auto').checked=true; setTimeout(()=>$('#auto').onchange({target:$('#auto')}),1500); } }catch(_){}
 const phUrl=()=>{ const l=$('#phLink').value.trim(), c=$('#phCap').value.trim(); return l?BASE+'graphics/photo/?src='+encodeURIComponent(l)+(c?'&cap='+encodeURIComponent(c):''):''; };
 $('#phPrev').onclick=()=>{ const u=phUrl(); if(!u){ $('#phRes').textContent='Paste a link first.'; return; } $('#phFrame').hidden=false; $('#phFrame').src=u; $('#phRes').textContent=''; };
@@ -143,6 +154,58 @@ $('#phSend').onclick=async()=>{ const u=phUrl(); if(!u){ $('#phRes').textContent
   try{ await vmix({Function:'AddInput',Value:'Browser|'+u}); await new Promise(r=>setTimeout(r,1500)); await vmix({Function:'SetInputName',Input:u,Value:name});
     $('#phRes').innerHTML=`<span class="ok">Sent to vMix as “${escapeHtml(name)}”.</span>`; }
   catch(e){ $('#phRes').innerHTML='<span class="bad">Couldn’t reach vMix.</span> Check step 1.'; } };
+const KEEP=['intro','camera 1','pledge','weather','ticker','browser localhost'];
+function orderNames(){ const last=lastNames(); const keys=ORDER.length?ORDER:slots.map(s=>s.key); return keys.map(k=>{ const s=slots.find(x=>x.key===k); return last[k]||(s&&s.name)||k; }); }
+const RESCRIPT=`' JARVIS reorder: puts the JARVIS graphics inputs in today's script order.
+' It only swaps JARVIS graphics among the spots they already use; every other input stays put.
+' The order comes from the JARVIS vMix Setup page (it puts the names in Dynamic Value 1).
+Dim keep() As String = {"${KEEP.join('","')}"}
+Dim doc As New System.Xml.XmlDocument()
+doc.LoadXml(API.XML())
+Dim dv As System.Xml.XmlNode = doc.SelectSingleNode("/vmix/dynamic/value1")
+If dv Is Nothing OrElse dv.InnerText.Trim() = "" Then Return
+Dim order() As String = dv.InnerText.Split("|"c)
+Dim nodes As System.Xml.XmlNodeList = doc.SelectNodes("/vmix/inputs/input")
+Dim n As Integer = nodes.Count
+Dim keys(n - 1) As String
+Dim titles(n - 1) As String
+For i As Integer = 0 To n - 1
+  keys(i) = nodes(i).Attributes("key").Value
+  titles(i) = nodes(i).Attributes("title").Value
+Next
+Dim slotsUsed As New System.Collections.Generic.List(Of Integer)
+Dim gfx As New System.Collections.Generic.List(Of String)
+For Each name As String In order
+  For i As Integer = 0 To n - 1
+    Dim t As String = titles(i).ToLower()
+    Dim isKeep As Boolean = False
+    For Each k As String In keep
+      If t.Contains(k) Then isKeep = True
+    Next
+    If Not isKeep AndAlso String.Equals(titles(i), name.Trim(), StringComparison.OrdinalIgnoreCase) AndAlso Not gfx.Contains(keys(i)) Then
+      gfx.Add(keys(i))
+      slotsUsed.Add(i)
+      Exit For
+    End If
+  Next
+Next
+slotsUsed.Sort()
+For j As Integer = 0 To gfx.Count - 1
+  API.Function("MoveInput", Input:=gfx(j), Value:=(slotsUsed(j) + 1).ToString())
+  Sleep(200)
+Next`;
+$('#reScript').value=RESCRIPT;
+$('#copyRe').onclick=()=>navigator.clipboard.writeText(RESCRIPT).then(()=>{ $('#copyRe').textContent='✓ Copied'; setTimeout(()=>$('#copyRe').textContent='📋 Copy reorder script',1500); });
+let lastOrderSent='';
+async function reorder(quiet){
+  const names=orderNames(); if(!names.length) return;
+  const val=names.join('|');
+  if(quiet && val===lastOrderSent) return;
+  try{ await vmix({Function:'SetDynamicValue1',Value:val}); await new Promise(r=>setTimeout(r,300)); await vmix({Function:'ScriptStart',Value:'JARVIS reorder'}); lastOrderSent=val;
+    $('#ordres').innerHTML='<span class="ok">Sent to vMix.</span> If nothing moved, check the script is named exactly “JARVIS reorder”.'; }
+  catch(e){ if(!quiet) $('#ordres').innerHTML='<span class="bad">Couldn’t reach vMix.</span>'; }
+}
+$('#reorder').onclick=()=>reorder(false);
 $('#spare').onclick=()=>{ const n=slots.filter(s=>s.name.startsWith('Ann ')).length+1; slots.splice(n-1,0,annSlot(n,'')); draw(); };
 $('#copyScript').onclick=()=>navigator.clipboard.writeText($('#script').value).then(()=>{ $('#copyScript').textContent='✓ Copied'; setTimeout(()=>$('#copyScript').textContent='📋 Copy script',1500); });
 load();
