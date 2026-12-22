@@ -66,7 +66,7 @@ ol{padding-left:20px}
   <div class="row" style="margin-top:8px"><span class="hint">On air now:</span> <b id="ccNow" style="white-space:pre-line">—</b></div>
   <div class="row" style="margin-top:8px"><textarea id="ccType" rows="2" placeholder="Type a caption and press Ctrl+Enter" style="flex:1"></textarea><button id="ccSend">Send</button></div>
   <details style="margin-top:10px"><summary class="hint">Set up the captions input in vMix (once)</summary>
-    <ol class="hint"><li>Click <b>Add captions to vMix</b>. It adds a Web Browser input named <b>Captions</b> with a see-through background.</li><li>Put that input on an <b>Overlay</b> (e.g. Overlay 4) and leave it on during the show.</li><li>Live speech listens to this computer’s <b>default microphone</b>. In Windows Sound settings, set the default input to the vMix audio output (or a mic near the speakers). Use <b>Microsoft Edge</b> for live speech (the school network blocks Chrome’s). Edge will ask for microphone permission once: click Allow.</li></ol>
+    <ol class="hint"><li>Click <b>Add captions to vMix</b>. It adds a Web Browser input named <b>Captions</b> with a see-through background.</li><li>Put that input on an <b>Overlay</b> (e.g. Overlay 4) and leave it on during the show.</li><li>Live speech listens to this computer’s <b>default microphone</b>. In Windows Sound settings, set the default input to the vMix audio output (or a mic near the speakers). The browser will ask for microphone permission once: click Allow.</li></ol>
     <div class="row"><button class="primary" id="ccAdd">Add captions to vMix</button><code id="ccUrl"></code></div></details>
   <div class="row" style="margin-top:8px"><button id="ccVtt">⬇ Download captions (.vtt) for the recording</button><span class="hint" id="ccVttInfo">Starts timing when you press ● Record (or Full auto starts it).</span></div>
 </div>
@@ -376,7 +376,7 @@ try{ const m=localStorage.getItem('jarvis_cc_mode'); if(m) $('#ccMode').value=m;
 function ccTyped(){ const t=$('#ccType').value.trim(); if(!t) return; clearTimeout(ccT); ccQ=ccChunks(t); ccI=0; ccStep(); $('#ccType').value=''; }
 $('#ccSend').onclick=ccTyped; $('#ccType').onkeydown=e=>{ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); ccTyped(); } };
 // Live speech: Chrome's built-in speech recognition (no install, about a second behind)
-function speechOn(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){ micState('✗ This browser has no live speech. Use Microsoft Edge.'); return; } if(speaking) return;
+function speechOn(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){ micState('✗ This browser has no live speech.'); return; } if(speaking) return;
   rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; speaking=true; micState('starting…');
   rec.onstart=()=>micState('🎤 listening'); rec.onaudiostart=()=>micState('🎤 listening (mic is on)'); rec.onspeechstart=()=>micState('🎤 hearing speech');
   let line='';
@@ -385,7 +385,7 @@ function speechOn(){ const SR=window.SpeechRecognition||window.webkitSpeechRecog
   rec.onerror=e=>{ const m={ 'not-allowed':'✗ Chrome blocked the microphone. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
       'service-not-allowed':'✗ Chrome blocked the microphone. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
       'audio-capture':'✗ No microphone found. Set a default recording device in Windows Sound settings.',
-      'network':'✗ Chrome’s speech service is blocked on this network. Open this page in Microsoft Edge instead: Edge’s live speech works here.',
+      'network':'✗ This browser’s online speech service is blocked on the school network (Chrome uses Google’s, Edge uses Microsoft’s).',
       'no-speech':'🎤 listening (no speech heard yet: check the default mic and its level)' };
     micState(m[e.error]||('✗ '+e.error)); if(/not-allowed|audio-capture|network/.test(e.error)) speaking=false; };
   rec.onend=()=>{ if(speaking) try{ rec.start(); }catch(_){} };
