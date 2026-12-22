@@ -71,6 +71,18 @@ ol{padding-left:20px}
   <div class="row" style="margin-top:8px"><button id="ccVtt">⬇ Download captions (.vtt) for the recording</button><span class="hint" id="ccVttInfo">Starts timing when you press ● Record (or Full auto starts it).</span></div>
 </div>
 
+<div class="card" id="deckcard"><h2>🎛 Stream Deck</h2>
+  <p class="hint">Each Stream Deck key calls a link, and this page does the action, even when vMix is the window in front. Keep this page open on the vMix computer.</p>
+  <details><summary class="hint">Set up a key (once per key)</summary><ol class="hint">
+    <li>In the Stream Deck app, drag <b>System → Website</b> onto a key.</li>
+    <li>Paste that key’s link from the list below into <b>URL</b>.</li>
+    <li>Check <b>Access in background</b> (otherwise it opens a browser tab every press).</li>
+    <li>Give the key a title and an icon. Press it: this page should show it under “Last press”.</li></ol></details>
+  <div class="row" style="margin:6px 0"><span class="hint">Status:</span> <b id="deckSt">connecting…</b> <span class="hint">Last press:</span> <b id="deckLast">—</b></div>
+  <table id="decklist"></table>
+  <p class="hint">The links contain a secret key made on this computer. Don’t post them anywhere: anyone with a link could press that button. <button class="linkbtn" id="deckNew">Make a new key</button> (old links stop working).</p>
+</div>
+
 <div class="card"><h2>Put graphics in script order</h2>
   <p class="hint">Moves the JARVIS graphics inputs in vMix into the order they run in today’s script. It only swaps the graphics among the spots they already use, so everything else (cameras, Intro, Pledge, Weather, Ticker, the localhost browser…) stays exactly where it is.</p>
   <ol class="hint"><li><b>Once:</b> in vMix, <b>Settings → Scripting → Add</b>, name it exactly <b>JARVIS reorder</b>, paste the script below, click <b>OK</b>.</li><li>Then click <b>Reorder in vMix</b> any time (or let the automatic option above do it).</li></ol>
@@ -337,6 +349,26 @@ cdT=setInterval(()=>{ if(apEnd){ const s=Math.max(0,Math.round((apEnd-Date.now()
     if(hm===(AUTO.start||'07:45') && liveDone!==day){ liveDone=day; (async()=>{ try{ await send({Function:'StartExternal'}); await send({Function:'StartRecording'}); recStart=Date.now(); ccLog=[]; log('Full auto: started External and Recording.'); }catch(e){} IDX=-1; go(0); })(); } } },1000);
 $('#pause').onclick=()=>{ paused=!paused; $('#pause').textContent=paused?'▶ Resume autopilot':'⏸ Pause / Take over';
   if(paused){ clearTimeout(apT); apEnd=0; $('#cd').textContent='Paused. You’re in control. Next still works.'; } else armAutopilot(); };
+/* ---------- Stream Deck ---------- */
+const DECK_ACTIONS=[['next','Next ▶'],['back','← Back'],['pause','⏸ Pause / Resume autopilot'],['takeover','✋ Take over'],['ccclear','Clear captions'],['ccfwd','Captions ⏩'],['ccback','Captions ⏪'],['recon','● Start recording'],['recoff','■ Stop recording']];
+function deckKey(fresh){ try{ let k=localStorage.getItem('jarvis_deck_key'); if(!k||fresh){ k=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join(''); localStorage.setItem('jarvis_deck_key',k); } return k; }catch(_){ return ''; } }
+let DK=deckKey(false), deckChan=null, deckSb=null;
+function deckLink(a){ return CFG.url.replace(/\/$/,'')+'/functions/v1/jarvis-deck?k='+DK+'&do='+a; }
+function deckDraw(){ $('#decklist').innerHTML='<tr><th>Key</th><th>Link</th><th></th></tr>'+DECK_ACTIONS.map(([a,l])=>`<tr><td><b>${l}</b></td><td><code style="font-size:11px">${escapeHtml(deckLink(a))}</code></td><td><button data-decklink="${a}">📋 Copy</button></td></tr>`).join(''); }
+function deckDo(a){
+  $('#deckLast').textContent=(DECK_ACTIONS.find(x=>x[0]===a)||[a,a])[1]+' at '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
+  if(a==='next') go(IDX+1); else if(a==='back') go(Math.max(0,IDX-1));
+  else if(a==='pause') $('#pause').click(); else if(a==='takeover'){ if(!paused) $('#pause').click(); }
+  else if(a==='ccclear') $('#ccClear').click(); else if(a==='ccfwd') $('#ccFwd').click(); else if(a==='ccback') $('#ccBack').click();
+  else if(a==='recon'){ send({Function:'StartRecording'}).catch(()=>log('Couldn’t reach vMix.')); recStart=Date.now(); ccLog=[]; }
+  else if(a==='recoff') send({Function:'StopRecording'}).catch(()=>log('Couldn’t reach vMix.'));
+}
+function deckListen(){ try{ if(!deckSb) deckSb=supabase.createClient(CFG.url,CFG.anonKey); if(deckChan) deckSb.removeChannel(deckChan);
+  deckChan=deckSb.channel('deck-'+DK,{config:{broadcast:{self:false}}}).on('broadcast',{event:'deck'},({payload})=>{ if(payload&&payload.do) deckDo(payload.do); })
+    .subscribe(st=>{ $('#deckSt').textContent=st==='SUBSCRIBED'?'✓ ready for Stream Deck presses':'connecting…'; }); }catch(e){ $('#deckSt').textContent='✗ '+e.message; } }
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-decklink]'); if(b) navigator.clipboard.writeText(deckLink(b.dataset.decklink)).then(()=>{ b.textContent='✓ Copied'; setTimeout(()=>b.textContent='📋 Copy',1500); }); });
+$('#deckNew').onclick=()=>{ if(!confirm('Make a new key? Every Stream Deck key will need its new link pasted in.')) return; DK=deckKey(true); deckDraw(); deckListen(); };
+deckDraw(); deckListen();
 /* ---------- Closed captions (2.0.5 lab) ---------- */
 const CCK=(()=>{ try{ let k=localStorage.getItem('jarvis_cc_key'); if(!k){ k=Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,10); localStorage.setItem('jarvis_cc_key',k); } return k; }catch(_){ return 'shared'; } })();
 const CCURL=BASE+'graphics/captions/?k='+CCK; $('#ccUrl').textContent=CCURL;
