@@ -376,22 +376,47 @@ try{ const m=localStorage.getItem('jarvis_cc_mode'); if(m) $('#ccMode').value=m;
 function ccTyped(){ const t=$('#ccType').value.trim(); if(!t) return; clearTimeout(ccT); ccQ=ccChunks(t); ccI=0; ccStep(); $('#ccType').value=''; }
 $('#ccSend').onclick=ccTyped; $('#ccType').onkeydown=e=>{ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){ e.preventDefault(); ccTyped(); } };
 // Live speech: Chrome's built-in speech recognition (no install, about a second behind)
-function speechOn(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){ micState('✗ This browser has no live speech.'); return; } if(speaking) return;
-  rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; speaking=true; micState('starting…');
-  rec.onstart=()=>micState('🎤 listening'); rec.onaudiostart=()=>micState('🎤 listening (mic is on)'); rec.onspeechstart=()=>micState('🎤 hearing speech');
-  let line='';
-  rec.onresult=e=>{ let interim='', fin=''; for(let i=e.resultIndex;i<e.results.length;i++){ const t=e.results[i][0].transcript; if(e.results[i].isFinal) fin+=t; else interim+=t; }
-    const show=(fin||interim).trim(); if(!show) return; $('#ccHeard').textContent='Heard: '+show.slice(-60); const ch=ccChunks(show); const last=ch[ch.length-1]; if(last) ccPush(last.text); };
-  rec.onerror=e=>{ const m={ 'not-allowed':'✗ Chrome blocked the microphone. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
-      'service-not-allowed':'✗ Chrome blocked the microphone. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
-      'audio-capture':'✗ No microphone found. Set a default recording device in Windows Sound settings.',
-      'network':'✗ This browser’s online speech service is blocked on the school network (Chrome uses Google’s, Edge uses Microsoft’s).',
-      'no-speech':'🎤 listening (no speech heard yet: check the default mic and its level)' };
-    micState(m[e.error]||('✗ '+e.error)); if(/not-allowed|audio-capture|network/.test(e.error)) speaking=false; };
-  rec.onend=()=>{ if(speaking) try{ rec.start(); }catch(_){} };
+// Live speech. The school network blocks the browsers' online speech services, so it runs on THIS computer:
+//  1) the browser's on-device speech, if it has it; otherwise 2) a small speech model from our own site (downloaded once, ~40 MB).
+let ENGINE=null, vosk=null, vRec=null, vCtx=null, vSrc=null, vNode=null, vStream=null;
+function heard(text){ text=String(text||'').trim(); if(!text) return; $('#ccHeard').textContent='Heard: '+text.slice(-60); const ch=ccChunks(text); const last=ch[ch.length-1]; if(last) ccPush(last.text); }
+async function speechOn(){ if(speaking) return; speaking=true; micState('starting…');
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  try{ if(SR && SR.available && (await Promise.race([SR.available({langs:['en-US'],processLocally:true}),new Promise(r=>setTimeout(()=>r('timeout'),3000))]))==='available'){ ENGINE='device'; return deviceOn(SR); } }catch(_){}
+  ENGINE='model'; return modelOn(); }
+function deviceOn(SR){
+  rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; try{ rec.processLocally=true; }catch(_){}
+  rec.onaudiostart=()=>micState('🎤 listening (on-device)'); rec.onspeechstart=()=>micState('🎤 hearing speech (on-device)');
+  rec.onresult=e=>{ let interim='', fin=''; for(let i=e.resultIndex;i<e.results.length;i++){ const t=e.results[i][0].transcript; if(e.results[i].isFinal) fin+=t; else interim+=t; } heard(fin||interim); };
+  rec.onerror=e=>{ if(e.error==='no-speech') return; if(/not-allowed|service-not-allowed|audio-capture/.test(e.error)){ micErr(e.error); speaking=false; return; }
+    speaking=false; try{ rec.stop(); }catch(_){} micState('switching to the speech model…'); speechOn(); };
+  rec.onend=()=>{ if(speaking&&ENGINE==='device') try{ rec.start(); }catch(_){} };
   try{ rec.start(); }catch(_){} }
+function micErr(code){ micState({ 'not-allowed':'✗ The microphone is blocked. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
+  'service-not-allowed':'✗ The microphone is blocked. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
+  'audio-capture':'✗ No microphone found. Set a default recording device in Windows Sound settings.',
+  'NotAllowedError':'✗ The microphone is blocked. Click the mic/lock icon in the address bar → Allow, then pick the mode again.',
+  'NotFoundError':'✗ No microphone found. Set a default recording device in Windows Sound settings.' }[code]||('✗ '+code)); }
+function loadScript(src){ return new Promise((ok,no)=>{ const el=document.createElement('script'); el.src=src; el.onload=ok; el.onerror=()=>no(new Error('couldn’t load '+src)); document.head.appendChild(el); }); }
+async function modelOn(){
+  try{
+    if(!vosk){ micState('loading the speech model (first time takes a minute)…');
+      if(!window.Vosk) await loadScript(BASE+'vmix/speech/vosk.js');
+      vosk=await Vosk.createModel(BASE+'vmix/speech/model.tar.gz'); }
+    if(!speaking) return;
+    vStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,channelCount:1}});
+    vCtx=new AudioContext(); vRec=new vosk.KaldiRecognizer(vCtx.sampleRate);
+    vRec.on('result',m=>{ const t=m.result&&m.result.text; if(t) heard(t); });
+    vRec.on('partialresult',m=>{ const t=m.result&&m.result.partial; if(t) heard(t); });
+    vSrc=vCtx.createMediaStreamSource(vStream); vNode=vCtx.createScriptProcessor(4096,1,1);
+    vNode.onaudioprocess=e=>{ try{ vRec.acceptWaveform(e.inputBuffer); }catch(_){} };
+    vSrc.connect(vNode); vNode.connect(vCtx.destination);
+    micState('🎤 listening (speech model on this computer)');
+  }catch(e){ speaking=false; micErr(e.name&&/NotAllowed|NotFound/.test(e.name)?e.name:(e.message||String(e))); }
+}
 function micState(t){ $('#ccMic').textContent=t; }
-function speechOff(){ if(speaking) micState('off'); speaking=false; try{ rec&&rec.stop(); }catch(_){} }
+function speechOff(){ if(speaking) micState('off'); speaking=false; try{ rec&&rec.stop(); }catch(_){}
+  try{ vNode&&vNode.disconnect(); vSrc&&vSrc.disconnect(); vStream&&vStream.getTracks().forEach(t=>t.stop()); vCtx&&vCtx.close(); vRec&&vRec.remove(); }catch(_){} vNode=vSrc=vStream=vCtx=vRec=null; }
 $('#ccAdd').onclick=async()=>{ try{ await vmix({Function:'AddInput',Value:'Browser|'+CCURL}); await new Promise(r=>setTimeout(r,1500)); await vmix({Function:'SetInputName',Input:CCURL,Value:'Captions'}); log('Captions input added. Put it on an overlay.'); }catch(e){ log('Couldn’t reach vMix.'); } };
 // .vtt for the posted episode
 const fmtT=t=>{ const h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=(t%60).toFixed(3).padStart(6,'0'); return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${s}`; };
